@@ -390,3 +390,88 @@ run "prometheus_workspace_arns_alone_grant_nothing" {
     error_message = "without enable_prometheus no aps: action may be granted"
   }
 }
+
+# --- enable_cost_explorer ---------------------------------------------------------------------
+# Off by default: the policy a plan renders without it holds no CostExplorerRead statement, and
+# turning it on adds that one statement and changes nothing else.
+run "cost_explorer_is_off_by_default" {
+  command = apply
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      s if try(s.Sid, "") == "CostExplorerRead"
+    ]) == 0
+    error_message = "without enable_cost_explorer the policy must hold no CostExplorerRead statement"
+  }
+}
+
+run "cost_explorer_adds_one_statement_for_one_action_on_everything" {
+  command = apply
+
+  variables {
+    enable_cost_explorer = true
+  }
+
+  assert {
+    condition = jsonencode([
+      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      [s.Effect, flatten([s.Action]), flatten([s.Resource])] if s.Sid == "CostExplorerRead"
+    ]) == jsonencode([["Allow", ["ce:GetCostAndUsage"], ["*"]]])
+    error_message = "CostExplorerRead must be one Allow of ce:GetCostAndUsage on *"
+  }
+}
+
+run "cost_explorer_alone_grants_it_when_the_cost_group_is_off" {
+  command = apply
+
+  variables {
+    enable_cost          = false
+    enable_cost_explorer = true
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      s if s.Sid == "Cost"
+    ]) == 0
+    error_message = "enable_cost = false must leave the Cost group out"
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      s if length([for a in flatten([s.Action]) : a if startswith(a, "ce:")]) > 0
+    ]) == 1
+    error_message = "with the Cost group off, the only ce: grant must be the CostExplorerRead statement"
+  }
+}
+
+run "no_ce_action_without_the_cost_group_or_cost_explorer" {
+  command = apply
+
+  variables {
+    enable_cost = false
+  }
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      s if length([for a in flatten([s.Action]) : a if startswith(a, "ce:")]) > 0
+    ]) == 0
+    error_message = "with both switches off no ce: action may be granted"
+  }
+}
+
+# The default plan's statement list is pinned, so an accidental addition shows up here.
+run "the_default_policy_holds_the_expected_statements" {
+  command = apply
+
+  assert {
+    condition = jsonencode([for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement : s.Sid]) == jsonencode([
+      "Compute", "Cost", "Databases", "Governance", "Identity", "Inventory", "Networking", "Observability", "Storage", "Streaming",
+    ])
+    error_message = "the default policy's statements changed"
+  }
+}
+

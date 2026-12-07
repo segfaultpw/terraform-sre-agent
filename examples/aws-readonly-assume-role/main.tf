@@ -39,6 +39,11 @@ module "sre_agent_readonly" {
   # enable_prometheus         = true
   # prometheus_workspace_arns = ["arn:aws:aps:us-east-1:111122223333:workspace/ws-0123abcd"]
 
+  # Optional. Let the cloud budget read daily spend by service through Cost Explorer
+  # (ce:GetCostAndUsage, 0.01 USD a request, at most 10 a day for an account). Only needed
+  # when enable_cost is false; without it the budget reads the free CloudWatch billing metric.
+  # enable_cost_explorer = true
+
   tags = {
     ManagedBy = "terraform"
     Purpose   = "sre-agent"
