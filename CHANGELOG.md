@@ -8,6 +8,23 @@ than a `terraform apply`.
 - **minor**: a permission added, because the product gained a feature needing it
 - **patch**: documentation, validation, formatting; no change to what is granted
 
+## [4.16.0]
+
+The `aws-readonly` module gains one optional input, `enable_cost_explorer`, which is off by default.
+**A plan that does not set it changes nothing**: the policy it renders is byte for byte the one 4.15.0
+rendered.
+
+### Added
+- `aws-readonly`: `enable_cost_explorer` (default false) adds one statement, `CostExplorerRead`, which
+  allows `ce:GetCostAndUsage` on `*` (the action supports no resource scoping). SRE Agent's cloud budget
+  uses it to read daily spend with a split by service and with credits excluded. **A permission added,
+  and only when you turn it on**, which is why this is a minor version. **AWS charges 0.01 USD for each
+  Cost Explorer API request**; SRE Agent makes at most 10 a day for an account. Without it the cloud
+  budget reads the free CloudWatch billing metric (`AWS/Billing` in `us-east-1`, covered by the
+  `cloudwatch:GetMetricStatistics` and `cloudwatch:ListMetrics` reads of `enable_observability`), which has
+  no split by service and includes credits. Read-only. `enable_cost` (default true) already grants
+  `ce:Get*`, which covers this action, so the input matters when you set `enable_cost` to false.
+
 ## [4.15.0]
 
 The `aws-readonly` module gains optional inputs and the four AWS role modules stop writing your
