@@ -3,7 +3,10 @@
 The role SRE Agent assumes to read your AWS account.
 
 Covers the service-wide read surface for workloads, observability and tagging.
-Nothing here can create, modify or delete anything in your account.
+Nothing here can create, modify or delete anything in your account. Object
+contents stay unreadable, with one opt-in exception: the
+[CloudTrail log files](#cloudtrail-log-files-from-your-bucket) of your own
+account, when you name the bucket.
 
 ## Usage
 
@@ -119,6 +122,93 @@ data. If your bootstrap scripts embed secrets, that is worth knowing before you
 apply. The fix is to stop embedding them, but you should make that call
 knowingly rather than discover it later.
 
+### CloudTrail log files from your bucket
+
+SRE Agent's hourly security sweep, and the FinOps creator lookup, can read the
+files your trail delivers to S3 instead of asking `LookupEvents` page by page.
+Unset (the default), nothing below is granted and the policy is what it was.
+
+```hcl
+module "sre_agent_readonly" {
+  source = "github.com/segfaultpw/terraform-sre-agent//modules/aws-readonly?ref=v4.17.0"
+  # ...
+  cloudtrail_log_bucket_arn = "arn:aws:s3:::example-trail-logs"
+  cloudtrail_log_prefix     = "audit" # the part before AWSLogs/, empty when the trail has none
+  # cloudtrail_organization_id  = "o-a1b2c3d4e5" # organization trails only
+  # cloudtrail_log_kms_key_arns = ["arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"]
+}
+```
+
+Set the same bucket, prefix, bucket region and organization id on the CloudTrail
+source in SRE Agent (Settings, Data sources).
+
+What is granted, and why:
+
+| Statement | Grant | Why |
+|---|---|---|
+| `CloudTrailLogList` | `s3:ListBucket` on the bucket, with `s3:prefix` like `[prefix/]AWSLogs/[organization id/]<account>/CloudTrail/*` | To find the files delivered in an hour. |
+| `CloudTrailLogRead` | `s3:GetObject` on `<bucket>/[prefix/]AWSLogs/[organization id/]<account>/CloudTrail/*` | To read them. This is the only object content the role can read. |
+| `CloudTrailLogDecrypt` | `kms:Decrypt` on the keys in `cloudtrail_log_kms_key_arns` | For an encrypted trail. Not created when the list is empty. |
+
+`<account>` is the account the module is applied in, read from the AWS provider.
+No other account's folder is granted, nor the `CloudTrail-Digest`,
+`CloudTrail-Insight` and other sibling folders.
+
+Two things to know:
+
+- `enable_storage` (on by default) already grants `s3:ListBucket` on every
+  bucket, so with it on the prefix condition does not narrow the listing: it
+  limits the role only when `enable_storage = false`. `s3:GetObject` is granted
+  by nothing but this input.
+- With `enable_storage = false`, SRE Agent's Verify button may show
+  `s3:ListBucket` on the bucket as not granted: it asks IAM to simulate the
+  action without a prefix, which a prefix condition does not match. The listing
+  itself works. It is an optional permission there.
+
+Keep `enable_observability` on: each hour SRE Agent checks the files against two
+pages of `LookupEvents`, and reads through `LookupEvents` when it cannot.
+
+The trail must record **all management events, reads included**. A write-only
+trail, one region, or excluded KMS events look like a quiet account, and the
+hourly check finds that out.
+
+#### What this module does not change
+
+The key and, for a bucket in another account, the bucket are yours to edit. An
+encrypted trail's **key policy** must allow the role too:
+
+```json
+{
+  "Sid": "SreAgentReadsTrail",
+  "Effect": "Allow",
+  "Principal": { "AWS": "arn:aws:iam::111122223333:role/sre-agent-readonly" },
+  "Action": "kms:Decrypt",
+  "Resource": "*",
+  "Condition": { "Null": { "kms:EncryptionContext:aws:cloudtrail:arn": "false" } }
+}
+```
+
+A **bucket in another account** also needs a bucket policy with these two
+statements (add the prefix and, for an organization trail, the organization id
+before the account):
+
+```json
+[
+  {
+    "Effect": "Allow",
+    "Principal": { "AWS": "arn:aws:iam::111122223333:role/sre-agent-readonly" },
+    "Action": "s3:ListBucket",
+    "Resource": "arn:aws:s3:::example-trail-logs"
+  },
+  {
+    "Effect": "Allow",
+    "Principal": { "AWS": "arn:aws:iam::111122223333:role/sre-agent-readonly" },
+    "Action": "s3:GetObject",
+    "Resource": "arn:aws:s3:::example-trail-logs/AWSLogs/111122223333/CloudTrail/*"
+  }
+]
+```
+
 ## Upgrading to 4.15
 
 The role's description no longer contains your ExternalId (it used to read
@@ -149,6 +239,10 @@ CloudTrail and Terraform state history.
 | `tags` | `map(string)` | `{}` | no |
 | `log_group_arns` | `list(string)` | `null` (every log group) | no |
 | `prometheus_workspace_arns` | `list(string)` | `null` (every workspace) | no |
+| `cloudtrail_log_bucket_arn` | `string` | `null` (no object is readable) | no |
+| `cloudtrail_log_prefix` | `string` | `""` | no |
+| `cloudtrail_organization_id` | `string` | `null` | no |
+| `cloudtrail_log_kms_key_arns` | `list(string)` | `[]` (at most 10) | no |
 | `enable_*` | `bool` | see table above | no |
 
 ## Outputs
@@ -159,4 +253,4 @@ CloudTrail and Terraform state history.
 | `role_name` | Name of the created role |
 | `policy_arn` | ARN of the attached policy |
 | `logs_policy_arn` | ARN of the second, log-scoped policy (null unless `log_group_arns` is set) |
-| `enabled_services` | What you granted, for confirmation |
+| `enabled_services` | What you granted, for confirmation (`cloudtrail_log_files` when a log bucket is set) |

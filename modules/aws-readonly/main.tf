@@ -19,6 +19,10 @@
  * `secretsmanager:DescribeSecret` but not `GetSecretValue`;
  * `ssm:DescribeParameters` but not `GetParameter`.
  *
+ * The one exception is opt-in and off by default: with `cloudtrail_log_bucket_arn`
+ * set, the role can read the objects under this account's CloudTrail folder in
+ * that bucket (`s3:GetObject`), and nothing else in it.
+ *
  * That is deliberately a different line from AWS's own `ReadOnlyAccess` managed
  * policy, which *does* include `s3:Get*` and `dynamodb:GetItem` and would let
  * this role read your customers' data. If you were about to reach for
@@ -55,6 +59,16 @@ locals {
   log_group_bases     = var.log_group_arns == null ? [] : [for a in var.log_group_arns : regex("^arn:aws[a-z-]*:logs:[^:]+:[^:]+:log-group:[^:]+", a)]
   log_group_resources = distinct(flatten([for b in local.log_group_bases : [b, "${b}:*"]]))
   scope_logs          = var.enable_observability && length(local.log_group_resources) > 0
+
+  # CloudTrail delivers to [prefix/]AWSLogs/[organization id/]account/CloudTrail/.
+  trail_logs = var.cloudtrail_log_bucket_arn != null
+  trail_folder = local.trail_logs ? join("/", compact([
+    var.cloudtrail_log_prefix,
+    "AWSLogs",
+    var.cloudtrail_organization_id,
+    one(data.aws_caller_identity.current[*].account_id),
+    "CloudTrail",
+  ])) : null
 
   prometheus_resources = var.prometheus_workspace_arns == null ? ["*"] : var.prometheus_workspace_arns
 
@@ -356,6 +370,19 @@ resource "terraform_data" "at_least_one_service" {
   }
 }
 
+# The account whose CloudTrail folder is granted is the role's own, which is the account SRE Agent
+# reads with it. Asked only when a bucket is set, so a plan without one is unchanged.
+data "aws_caller_identity" "current" {
+  count = var.cloudtrail_log_bucket_arn == null ? 0 : 1
+
+  lifecycle {
+    postcondition {
+      condition     = can(regex("^[0-9]{12}$", self.account_id))
+      error_message = "The AWS provider did not answer a 12 digit account id, so the CloudTrail folder to grant is unknown."
+    }
+  }
+}
+
 # The two switches below were removed from the product's needs in 4.0 and stay only so an
 # existing module call keeps planning. A check warns without failing the plan.
 check "deprecated_enable_waf_read" {
@@ -384,6 +411,49 @@ data "aws_iam_policy_document" "readonly" {
       effect    = "Allow"
       actions   = group.value.actions
       resources = try(group.value.resources, ["*"])
+    }
+  }
+
+  # CloudTrail's delivered log files, only when a bucket is named. The listing is limited to this
+  # account's CloudTrail folder and the objects are named down to it. enable_storage already allows
+  # s3:ListBucket on every bucket, so the condition narrows the role only when that group is off;
+  # s3:GetObject is granted here and nowhere else.
+  dynamic "statement" {
+    for_each = local.trail_logs ? [1] : []
+
+    content {
+      sid       = "CloudTrailLogList"
+      effect    = "Allow"
+      actions   = ["s3:ListBucket"]
+      resources = [var.cloudtrail_log_bucket_arn]
+
+      condition {
+        test     = "StringLike"
+        variable = "s3:prefix"
+        values   = ["${local.trail_folder}/*"]
+      }
+    }
+  }
+
+  dynamic "statement" {
+    for_each = local.trail_logs ? [1] : []
+
+    content {
+      sid       = "CloudTrailLogRead"
+      effect    = "Allow"
+      actions   = ["s3:GetObject"]
+      resources = ["${var.cloudtrail_log_bucket_arn}/${local.trail_folder}/*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = local.trail_logs && length(var.cloudtrail_log_kms_key_arns) > 0 ? [1] : []
+
+    content {
+      sid       = "CloudTrailLogDecrypt"
+      effect    = "Allow"
+      actions   = ["kms:Decrypt"]
+      resources = var.cloudtrail_log_kms_key_arns
     }
   }
 
@@ -442,6 +512,17 @@ resource "aws_iam_policy" "this" {
   policy      = data.aws_iam_policy_document.readonly.json
 
   tags = var.tags
+
+  # A trail setting without a bucket grants nothing, so it is a mistake to report rather than ignore.
+  # A precondition here, because a variable validation cannot read another variable before 1.9.
+  lifecycle {
+    precondition {
+      condition = var.cloudtrail_log_bucket_arn != null || (
+        var.cloudtrail_log_prefix == "" && var.cloudtrail_organization_id == null && length(var.cloudtrail_log_kms_key_arns) == 0
+      )
+      error_message = "cloudtrail_log_prefix, cloudtrail_organization_id and cloudtrail_log_kms_key_arns need cloudtrail_log_bucket_arn."
+    }
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "this" {
