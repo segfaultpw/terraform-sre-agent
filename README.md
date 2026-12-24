@@ -14,13 +14,16 @@ identically in this product. Describe/list access to compute and telemetry is
 also the grant most organisations already model as low risk. If you would rather
 grant only what is used right now, every service is individually toggleable.
 
-Nothing in the read modules can create, modify or delete.
+Nothing in the read modules can create, modify or delete. They read the shape of your
+infrastructure, never object contents, with one opt-in exception: the CloudTrail log files of
+your own account, when you name their bucket to `aws-readonly`.
 
 ## Modules
 
 | Module | What it does | Grants |
 |---|---|---|
-| [`aws-readonly`](modules/aws-readonly) | The role SRE Agent assumes to read your AWS account | Broad control-plane read across compute, storage, databases, streaming, networking, observability, cost, tagging and identity (IAM inventory, credential report, Identity Center; the compliance evidence rides these). Bedrock opt-in. |
+| [`aws-readonly`](modules/aws-readonly) | The role SRE Agent assumes to read your AWS account | Broad control-plane read across compute, storage, databases, streaming, networking, observability, cost, tagging and identity (IAM inventory, credential report, Identity Center; the compliance evidence rides these). Bedrock opt-in; CloudTrail log files from your bucket opt-in. |
+| [`aws-alarm-events`](modules/aws-alarm-events) | Pushes CloudWatch alarm state changes to SRE Agent through EventBridge and SNS | None to SRE Agent. An EventBridge rule, an SNS topic only that rule can publish to through EventBridge, and an HTTPS subscription to your webhook. |
 | [`aws-ssm-remediation`](modules/aws-ssm-remediation) | Opt-in command execution for automated remediation | `ssm:SendCommand`, scoped by instance tag and SSM document |
 | [`aws-iam-hygiene`](modules/aws-iam-hygiene) | The role behind the AWS IAM hygiene connector (`aws_iam`), so self-healing can deactivate an access key unused for 90 days | `iam:GetUser`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed` and `iam:UpdateAccessKey` on the account's users. Never deletes or creates a key. |
 | [`aws-cleanup`](modules/aws-cleanup) | The role behind the AWS cleanup connector (`aws_cleanup`), so self-healing can delete what scans found unused once deletions are on. Deleting the role stops every deletion | Deletes of IAM access keys and login profiles, EBS volumes, snapshots and images, Elastic IP releases and log retention, each behind its own switch, scoped to resource types, with a Deny on anything tagged `sre-agent:protect`. |

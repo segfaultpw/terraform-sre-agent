@@ -8,6 +8,28 @@ than a `terraform apply`.
 - **minor**: a permission added, because the product gained a feature needing it
 - **patch**: documentation, validation, formatting; no change to what is granted
 
+## [4.17.0]
+
+A new module, `aws-alarm-events`, and four optional inputs on `aws-readonly`, all of them off by
+default. **A plan that sets none of the new inputs changes nothing**: the policy it renders is byte
+for byte the one before.
+
+### Added
+- `aws-readonly`: `cloudtrail_log_bucket_arn` (default null), `cloudtrail_log_prefix` (default empty),
+  `cloudtrail_organization_id` (default null) and `cloudtrail_log_kms_key_arns` (default empty), so
+  SRE Agent's hourly security sweep and FinOps creator lookup can read the log files your trail
+  delivers to S3. **A permission added, and only when you set the bucket**, which is why this is a
+  minor version. With it the role gets `s3:ListBucket` on that bucket, limited by `s3:prefix` to this
+  account's `CloudTrail/` folder, and `s3:GetObject` on the objects in that folder; each listed KMS
+  key adds `kms:Decrypt` on that key. **This is the first and only object content the role can read.**
+  `enable_storage` (on by default) already grants `s3:ListBucket` on every bucket. The key policy of
+  an encrypted trail, and the bucket policy of a bucket in another account, stay yours to edit: the
+  module README has both. The settings without the bucket are refused at plan time.
+- `aws-alarm-events`: an EventBridge rule for CloudWatch alarm state changes (all but
+  `TargetTracking-` alarms), an SNS topic that the rule may publish to, and an HTTPS subscription to
+  your CloudWatch webhook with raw message delivery off. It grants SRE Agent nothing. The webhook URL
+  is a secret and is kept in your Terraform state. Example: `examples/aws-push-sources`.
+
 ## [4.15.0]
 
 The `aws-readonly` module gains optional inputs and the four AWS role modules stop writing your
