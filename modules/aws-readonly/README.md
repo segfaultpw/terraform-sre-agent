@@ -40,6 +40,7 @@ concluding there is nothing to report.
 | `enable_verification` | `true` | `iam:SimulatePrincipalPolicy`, scoped to this role's own ARN: the Verify button answers with evidence instead of "unverified". |
 | `enable_bedrock` | `false` | Only if you point SRE Agent's AI provider at Bedrock in *your* account. The one block that is not read-only: `InvokeModel` bills you directly. |
 | `enable_prometheus` | `false` | Amazon Managed Prometheus: `aps:QueryMetrics`, `aps:GetLabels`, `aps:GetSeries`, `aps:GetMetricMetadata` and `aps:ListRules`, so PromQL runs against your workspaces, and their alerting rules are read, with this role. Read-only; every workspace unless `prometheus_workspace_arns` limits it. Off because most accounts have no workspace. |
+| `enable_cost_explorer` | `false` | `ce:GetCostAndUsage` on `*`, which lets SRE Agent's cloud budget read daily spend with a split by service and without credits. See *Cloud budget and Cost Explorer* below. |
 
 ### Limiting CloudWatch Logs to chosen log groups
 
@@ -101,6 +102,26 @@ What changes when you set it:
 SRE Agent's alert follow-up reads) on every workspace the role can see; `prometheus_workspace_arns = ["arn:aws:aps:us-east-1:111122223333:workspace/ws-0123abcd"]`
 limits it to the ones you list. Nothing in the group can write, remote-write or
 delete.
+
+### Cloud budget and Cost Explorer
+
+`enable_cost_explorer = true` adds one statement, `CostExplorerRead`, which allows
+`ce:GetCostAndUsage` on `*` (the action supports no resource scoping). SRE Agent's cloud budget
+uses it to read your daily spend with a split by service and with credits excluded.
+
+**AWS charges 0.01 USD for each Cost Explorer API request.** SRE Agent makes at most 10 a day for
+an account, so the most it can add to your bill is about 0.10 USD a day, and usually far less.
+
+Without it the cloud budget reads the free CloudWatch billing metric (`AWS/Billing` in
+`us-east-1`). The reads that needs, `cloudwatch:GetMetricStatistics` and `cloudwatch:ListMetrics`,
+are covered by the `cloudwatch:Get*` and `cloudwatch:List*` actions of `enable_observability`
+(on by default). That metric has no split by service and includes credits.
+
+`enable_cost` (on by default) already grants `ce:Get*`, which covers `ce:GetCostAndUsage`, so
+for a default plan this input changes what is granted by nothing. It matters when you set
+`enable_cost = false`, for example to keep Budgets, Savings Plans and Compute Optimizer out
+of the role, and still want the cloud budget's spend read. Off by default: a plan that does not
+set it renders the policy it always did.
 
 ### EKS clusters and their workloads
 

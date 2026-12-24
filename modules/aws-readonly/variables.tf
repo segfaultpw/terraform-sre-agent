@@ -379,3 +379,21 @@ variable "prometheus_workspace_arns" {
     error_message = "Every prometheus_workspace_arns entry must be \"*\" or a workspace ARN such as arn:aws:aps:us-east-1:111122223333:workspace/ws-0123abcd."
   }
 }
+
+variable "enable_cost_explorer" {
+  type        = bool
+  description = <<-EOT
+    Grants `ce:GetCostAndUsage` (Resource `*`: the action supports no resource scoping), which lets
+    SRE Agent's cloud budget read daily spend with a split by service and exclude credits.
+
+    AWS charges 0.01 USD for each Cost Explorer API request, and SRE Agent makes at most 10 a day
+    for an account. Without it the cloud budget reads the free CloudWatch billing metric
+    (`AWS/Billing` in us-east-1, covered by the `cloudwatch:GetMetricStatistics` and
+    `cloudwatch:ListMetrics` reads of `enable_observability`), which has no split by service and
+    includes credits.
+
+    Off by default. `enable_cost` already grants `ce:Get*`, which covers this action, so this input
+    matters when you set `enable_cost` to false and still want the cloud budget's spend read.
+  EOT
+  default     = false
+}

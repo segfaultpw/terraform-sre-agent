@@ -402,6 +402,22 @@ data "aws_iam_policy_document" "readonly" {
       resources = [aws_iam_role.this.arn]
     }
   }
+
+  # One action, on "*": ce:GetCostAndUsage supports no resource-level scoping. SRE Agent's cloud
+  # budget reads daily spend with it (split by service, credits excluded). Cost Explorer bills
+  # 0.01 USD per request. Off by default, so a plan that leaves it unset renders the policy it
+  # always did. The enable_cost group already holds ce:Get*, which covers this action, so the
+  # statement matters when enable_cost is false.
+  dynamic "statement" {
+    for_each = var.enable_cost_explorer ? [1] : []
+
+    content {
+      sid       = "CostExplorerRead"
+      effect    = "Allow"
+      actions   = ["ce:GetCostAndUsage"]
+      resources = ["*"]
+    }
+  }
 }
 
 data "aws_iam_policy_document" "trust" {
