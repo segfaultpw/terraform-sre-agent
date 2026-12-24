@@ -1,0 +1,220 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Compute",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:List*",
+        "lambda:Get*",
+        "elasticbeanstalk:List*",
+        "elasticbeanstalk:Describe*",
+        "eks:List*",
+        "eks:Describe*",
+        "ecs:List*",
+        "ecs:Describe*",
+        "ec2:GetEbsEncryptionByDefault",
+        "ec2:Describe*",
+        "batch:List*",
+        "batch:Describe*",
+        "autoscaling:Describe*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Cost",
+      "Effect": "Allow",
+      "Action": [
+        "savingsplans:List*",
+        "savingsplans:Describe*",
+        "pricing:Get*",
+        "pricing:Describe*",
+        "cur:Describe*",
+        "cost-optimization-hub:List*",
+        "cost-optimization-hub:Get*",
+        "compute-optimizer:Get*",
+        "compute-optimizer:Describe*",
+        "ce:List*",
+        "ce:Get*",
+        "ce:Describe*",
+        "budgets:View*",
+        "budgets:Describe*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Databases",
+      "Effect": "Allow",
+      "Action": [
+        "redshift:Describe*",
+        "rds:List*",
+        "rds:Describe*",
+        "memorydb:Describe*",
+        "elasticache:List*",
+        "elasticache:Describe*",
+        "dynamodb:ListTagsOfResource",
+        "dynamodb:ListTables",
+        "dynamodb:ListGlobalTables",
+        "dynamodb:ListBackups",
+        "dynamodb:DescribeTimeToLive",
+        "dynamodb:DescribeTable",
+        "dynamodb:DescribeLimits",
+        "dynamodb:DescribeGlobalTable",
+        "dynamodb:DescribeContinuousBackups"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Governance",
+      "Effect": "Allow",
+      "Action": [
+        "tag:GetTagValues",
+        "tag:GetTagKeys",
+        "tag:GetResources",
+        "sts:GetCallerIdentity",
+        "servicequotas:List*",
+        "servicequotas:Get*",
+        "resource-groups:List*",
+        "resource-groups:Get*",
+        "organizations:List*",
+        "organizations:Describe*",
+        "config:List*",
+        "config:Get*",
+        "config:Describe*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Identity",
+      "Effect": "Allow",
+      "Action": [
+        "sso:List*",
+        "sso:Describe*",
+        "identitystore:List*",
+        "identitystore:Describe*",
+        "iam:List*",
+        "iam:Get*",
+        "iam:GenerateServiceLastAccessedDetails",
+        "iam:GenerateCredentialReport"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Inventory",
+      "Effect": "Allow",
+      "Action": [
+        "states:List*",
+        "states:Describe*",
+        "ssm:ListTagsForResource",
+        "ssm:GetInventorySchema",
+        "ssm:GetInventory",
+        "ssm:DescribeParameters",
+        "ssm:DescribeInstanceInformation",
+        "secretsmanager:ListSecrets",
+        "secretsmanager:DescribeSecret",
+        "ecr:List*",
+        "ecr:GetLifecyclePolicy",
+        "ecr:Describe*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Networking",
+      "Effect": "Allow",
+      "Action": [
+        "route53resolver:List*",
+        "route53resolver:Get*",
+        "route53:List*",
+        "route53:Get*",
+        "globalaccelerator:List*",
+        "globalaccelerator:Describe*",
+        "elasticloadbalancing:Describe*",
+        "directconnect:Describe*",
+        "cloudfront:List*",
+        "cloudfront:Get*",
+        "acm:ListTagsForCertificate",
+        "acm:ListCertificates",
+        "acm:DescribeCertificate"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Observability",
+      "Effect": "Allow",
+      "Action": [
+        "xray:Get*",
+        "xray:BatchGet*",
+        "logs:StopQuery",
+        "logs:StartQuery",
+        "logs:List*",
+        "logs:Get*",
+        "logs:FilterLogEvents",
+        "logs:Describe*",
+        "health:Describe*",
+        "cloudwatch:List*",
+        "cloudwatch:Get*",
+        "cloudwatch:Describe*",
+        "cloudtrail:LookupEvents",
+        "cloudtrail:Get*",
+        "cloudtrail:Describe*",
+        "applicationinsights:List*",
+        "applicationinsights:Describe*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Storage",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:ListAllMyBuckets",
+        "s3:GetStorageLensConfiguration",
+        "s3:GetLifecycleConfiguration",
+        "s3:GetIntelligentTieringConfiguration",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetBucketVersioning",
+        "s3:GetBucketTagging",
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetBucketLocation",
+        "fsx:List*",
+        "fsx:Describe*",
+        "elasticfilesystem:Describe*",
+        "backup:List*",
+        "backup:Describe*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Streaming",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:ListQueues",
+        "sqs:ListQueueTags",
+        "sqs:GetQueueAttributes",
+        "sns:List*",
+        "sns:GetTopicAttributes",
+        "sns:GetSubscriptionAttributes",
+        "kinesis:ListTagsForStream",
+        "kinesis:ListStreams",
+        "kinesis:ListShards",
+        "kinesis:DescribeStreamSummary",
+        "kinesis:DescribeStream",
+        "kinesis:DescribeLimits",
+        "kafka:List*",
+        "kafka:Describe*",
+        "firehose:ListTagsForDeliveryStream",
+        "firehose:ListDeliveryStreams",
+        "firehose:DescribeDeliveryStream",
+        "events:List*",
+        "events:Describe*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Verification",
+      "Effect": "Allow",
+      "Action": "iam:SimulatePrincipalPolicy",
+      "Resource": "arn:aws:iam::111122223333:role/sre-agent-readonly"
+    }
+  ]
+}

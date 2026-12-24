@@ -85,6 +85,95 @@ variable "tags" {
   default     = {}
 }
 
+# --- CloudTrail log files from your bucket -------------------------------------
+# Nothing is granted unless the bucket is named.
+
+variable "cloudtrail_log_bucket_arn" {
+  type        = string
+  description = <<-EOT
+    ARN of the S3 bucket your CloudTrail trail delivers to, for example
+    `arn:aws:s3:::example-trail-logs`. Null (the default) grants nothing.
+
+    Set it so SRE Agent's hourly security sweep and FinOps creator lookup read the
+    delivered log files instead of asking `LookupEvents` page by page. It grants
+    `s3:ListBucket` on the bucket, limited to this account's CloudTrail folder, and
+    `s3:GetObject` on the objects in that folder. This is the one exception to
+    "object contents stay unreadable", and it covers that folder only. Name the
+    same bucket, prefix and organization id on the CloudTrail source in SRE Agent.
+  EOT
+  default     = null
+
+  validation {
+    condition = var.cloudtrail_log_bucket_arn == null ? true : (
+      can(regex("^arn:aws(-cn|-us-gov)?:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.cloudtrail_log_bucket_arn)) &&
+      !strcontains(var.cloudtrail_log_bucket_arn, "..")
+    )
+    error_message = "cloudtrail_log_bucket_arn must be the ARN of one bucket, such as arn:aws:s3:::example-trail-logs: no wildcard and no object path."
+  }
+}
+
+variable "cloudtrail_log_prefix" {
+  type        = string
+  description = <<-EOT
+    The trail's S3 key prefix, the part before `AWSLogs/`, without a leading or
+    trailing slash. Empty (the default) when the trail has none.
+  EOT
+  default     = ""
+  nullable    = false
+
+  # `*` is refused although S3 keys may hold it: in a policy it would be a wildcard.
+  validation {
+    condition = var.cloudtrail_log_prefix == "" || (
+      can(regex("^[A-Za-z0-9!_.'()/-]{1,200}$", var.cloudtrail_log_prefix)) &&
+      !startswith(var.cloudtrail_log_prefix, "/") &&
+      !endswith(var.cloudtrail_log_prefix, "/") &&
+      !strcontains(var.cloudtrail_log_prefix, "//") &&
+      !strcontains(var.cloudtrail_log_prefix, "..")
+    )
+    error_message = "cloudtrail_log_prefix must be at most 200 of A-Z a-z 0-9 ! _ . ' ( ) / -, with no leading or trailing slash, no // and no .."
+  }
+}
+
+variable "cloudtrail_organization_id" {
+  type        = string
+  description = <<-EOT
+    Your AWS organization id (`o-...`), for an organization trail only: its files
+    are delivered under `AWSLogs/<organization id>/<account>/CloudTrail/`. Null
+    (the default) for a trail of one account.
+  EOT
+  default     = null
+
+  validation {
+    condition     = var.cloudtrail_organization_id == null ? true : can(regex("^o-[a-z0-9]{10,32}$", var.cloudtrail_organization_id))
+    error_message = "cloudtrail_organization_id must be an AWS organization id such as o-a1b2c3d4e5."
+  }
+}
+
+variable "cloudtrail_log_kms_key_arns" {
+  type        = list(string)
+  description = <<-EOT
+    For an encrypted trail, the ARNs of its KMS keys (at most 10): the role gets
+    `kms:Decrypt` on these keys only. The key policy must allow the role too, which
+    this module does not change; see the README. Empty (the default) grants
+    nothing.
+  EOT
+  default     = []
+  nullable    = false
+
+  validation {
+    condition = alltrue([
+      for a in var.cloudtrail_log_kms_key_arns : can(regex("^arn:aws(-cn|-us-gov)?:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$", a))
+    ])
+    error_message = "Every cloudtrail_log_kms_key_arns entry must be a key ARN such as arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab: not an alias, no wildcard."
+  }
+
+  # The statements share the main policy, which AWS limits to 6,144 characters.
+  validation {
+    condition     = length(var.cloudtrail_log_kms_key_arns) <= 10
+    error_message = "cloudtrail_log_kms_key_arns takes at most 10 keys."
+  }
+}
+
 # --- Service groups ---------------------------------------------------------
 # Grouped rather than one toggle per service: at this breadth a per-service list
 # is unreviewable, and these groups match how people reason about what they are
@@ -114,7 +203,9 @@ variable "enable_storage" {
     Configuration only: lifecycle rules, storage class, tags, versioning: the
     things that turn "you have 400 buckets" into "this one has no lifecycle
     rule". Bucket *listing* is included because inventory needs it;
-    `s3:GetObject` is not, so object contents stay unreadable.
+    `s3:GetObject` is not, so object contents stay unreadable. The one exception
+    is opt-in: `cloudtrail_log_bucket_arn` lets the role read your trail's log
+    files for this account, and nothing else.
   EOT
   default     = true
 }

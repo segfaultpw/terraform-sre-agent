@@ -15,7 +15,7 @@ output "policy_arn" {
 
 output "enabled_services" {
   description = "Services this role can read, for confirming what you granted."
-  value       = sort(keys(local.enabled_statements))
+  value       = sort(concat(keys(local.enabled_statements), local.trail_logs ? ["cloudtrail_log_files"] : []))
 }
 
 output "logs_policy_arn" {
