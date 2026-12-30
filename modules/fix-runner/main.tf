@@ -124,6 +124,10 @@ locals {
   scaled_service_name = "${var.name_prefix}-scaled"
   service_arn         = one(concat(aws_ecs_service.this[*].id, aws_ecs_service.scaled[*].id))
 
+  # The execution role's policy as AWS counts it (JSON without whitespace): the two lists that grow
+  # it, the secrets twice when a KMS statement names them again, plus 1,000 for everything else.
+  execution_policy_size = 1000 + length(jsonencode(local.secret_arns)) * (var.secrets_kms_key_arn == null ? 1 : 2) + length(jsonencode(var.ecr_repository_arns))
+
   cluster_name = element(split("/", local.cluster_arn), 1)
 
   # GitHub authentication is one shape exactly: a GitHub App (github_app_id with the key's secret)
@@ -622,6 +626,13 @@ resource "aws_iam_role_policy" "execution" {
       ],
     )
   })
+
+  lifecycle {
+    precondition {
+      condition     = local.execution_policy_size <= 10240
+      error_message = "The execution role's policy would be about ${local.execution_policy_size} characters and AWS allows 10,240 of inline policy on a role. Shorten ecr_repository_arns (a wildcard such as repository/mirror/*), or give the secrets in provider_key_secret_arns shorter names or fewer entries."
+    }
+  }
 }
 
 # The role the runner process holds, and the agent too when agent_aws_access is true. The

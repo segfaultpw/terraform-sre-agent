@@ -20,6 +20,20 @@ module "sre_agent_readonly" {
 }
 ```
 
+## The policies
+
+A managed policy holds at most 6,144 characters without whitespace, so the grants are in up to
+three, each attached to the role:
+
+| Policy | Holds | Created |
+|---|---|---|
+| `policy_name` (`sre-agent-readonly`) | the service groups, `Verification`, `CostExplorerRead` | always |
+| `optional_policy_name` (`<policy_name>-optional`) | `ImagePull`, `CloudTrailLogList`, `CloudTrailLogRead`, `CloudTrailLogDecrypt` | when `enable_image_pull` is true or `cloudtrail_log_bucket_arn` is set |
+| `logs_policy_name` (`sre-agent-readonly-logs`) | the scoped CloudWatch Logs reads | when `log_group_arns` is set |
+
+AWS lets a role take 10 managed policies by default, so seven are left for your own. A list of ARNs
+too long for its policy is refused by Terraform with a message that names the list.
+
 ## What each toggle buys you
 
 Wider than the exact calls made today, on purpose. See the repository README
@@ -130,7 +144,7 @@ set it renders the policy it always did.
 
 ### Reading what is inside ECR images
 
-`enable_image_pull = true` adds one statement, `ImagePull`, which allows
+`enable_image_pull = true` adds one statement, `ImagePull`, in the optional policy, which allows
 `ecr:GetAuthorizationToken`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer` on `*`. With it
 SRE Agent pulls an image and lists the packages inside it, so vulnerabilities are matched against
 what the image really holds.
@@ -182,7 +196,7 @@ module "sre_agent_readonly" {
 Set the same bucket, prefix, bucket region and organization id on the CloudTrail
 source in SRE Agent (Settings, Data sources).
 
-What is granted, and why:
+What is granted, and why (in the optional policy):
 
 | Statement | Grant | Why |
 |---|---|---|
@@ -273,6 +287,7 @@ CloudTrail and Terraform state history.
 | `trusted_principal_arn` | `string` | | yes |
 | `role_name` | `string` | `"sre-agent-readonly"` | no |
 | `policy_name` | `string` | `"sre-agent-readonly"` | no |
+| `optional_policy_name` | `string` | `null` (`<policy_name>-optional`) | no |
 | `logs_policy_name` | `string` | `"sre-agent-readonly-logs"` | no |
 | `max_session_duration` | `number` | `3600` | no |
 | `permissions_boundary_arn` | `string` | `null` | no |
@@ -291,6 +306,7 @@ CloudTrail and Terraform state history.
 |---|---|
 | `role_arn` | Paste into the AWS data source in SRE Agent |
 | `role_name` | Name of the created role |
-| `policy_arn` | ARN of the attached policy |
+| `policy_arn` | ARN of the main attached policy |
+| `optional_policy_arn` | ARN of the policy with the image pull and CloudTrail log grants (null unless one is on) |
 | `logs_policy_arn` | ARN of the second, log-scoped policy (null unless `log_group_arns` is set) |
 | `enabled_services` | What you granted, for confirmation (`cloudtrail_log_files` when a log bucket is set, `image_pull` when image pull is on) |

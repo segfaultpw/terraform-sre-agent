@@ -783,3 +783,28 @@ run "a_provider_the_package_does_not_map_is_not_refused" {
     error_message = "opencode may know a provider the package's table does not; the module cannot judge it"
   }
 }
+
+# AWS allows 10,240 characters of inline policy on a role.
+run "long_secret_and_repository_lists_that_fit_are_accepted" {
+  command = apply
+
+  variables {
+    secrets_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    ecr_repository_arns = [for i in range(70) : "arn:aws:ecr:us-east-1:123456789012:repository/mirror/sre-agent-${i + 100}"]
+  }
+
+  assert {
+    condition     = length(jsonencode(jsondecode(aws_iam_role_policy.execution.policy))) <= local.execution_policy_size && local.execution_policy_size <= 10240
+    error_message = "the plan-time figure ${local.execution_policy_size} is below the policy or above the limit"
+  }
+}
+
+run "a_policy_too_long_for_the_execution_role_is_refused_at_plan_time" {
+  command = plan
+
+  variables {
+    ecr_repository_arns = [for i in range(160) : "arn:aws:ecr:us-east-1:123456789012:repository/mirror/sre-agent-${i + 100}"]
+  }
+
+  expect_failures = [aws_iam_role_policy.execution]
+}

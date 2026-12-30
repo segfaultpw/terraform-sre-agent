@@ -48,6 +48,18 @@ override_resource {
   values = {}
 }
 
+override_resource {
+  target = aws_iam_policy.optional
+  values = {
+    arn = "arn:aws:iam::123456789012:policy/sre-agent-readonly-optional"
+  }
+}
+
+override_resource {
+  target = aws_iam_role_policy_attachment.optional
+  values = {}
+}
+
 variables {
   external_id           = "0123456789abcdef0123"
   trusted_principal_arn = "arn:aws:iam::111122223333:role/sre-agent-platform"
@@ -477,13 +489,15 @@ run "the_default_policy_holds_the_expected_statements" {
 
 # --- What SRE Agent's own read-only role asks for ----------------------------------------------
 # The actions of the product's role template, listed literally; a wildcard of the module covers
-# the actions it matches. iam:SimulatePrincipalPolicy is left out here: enable_verification grants
-# it on the role's own ARN only, which the runs below turn on to check.
+# the actions it matches, in whichever of the module's policies holds them. The three image pull
+# actions are the template's opt-in policy, so image pull is on here. iam:SimulatePrincipalPolicy is
+# left out of the list: enable_verification grants it on the role's own ARN only, checked below.
 run "the_defaults_grant_every_action_the_product_asks_for" {
   command = apply
 
   variables {
     enable_verification = true
+    enable_image_pull   = true
   }
 
   assert {
@@ -510,7 +524,10 @@ run "the_defaults_grant_every_action_the_product_asks_for" {
         "ec2:DescribeVolumes",
         "ec2:DescribeVpcs",
         "ec2:GetEbsEncryptionByDefault",
+        "ecr:BatchGetImage",
         "ecr:DescribeImageScanFindings",
+        "ecr:GetAuthorizationToken",
+        "ecr:GetDownloadUrlForLayer",
         "ecs:DescribeClusters",
         "ecs:DescribeServices",
         "ecs:DescribeTaskDefinition",
@@ -564,11 +581,11 @@ run "the_defaults_grant_every_action_the_product_asks_for" {
         "xray:GetTraceSummaries",
       ] :
       anytrue([
-        for have in flatten([for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement : s.Action]) :
+        for have in flatten([for s in concat(jsondecode(data.aws_iam_policy_document.readonly.json).Statement, jsondecode(data.aws_iam_policy_document.optional[0].json).Statement) : s.Action]) :
         can(regex("^${replace(have, "*", ".*")}$", need))
       ])
     ])
-    error_message = "the default policy no longer grants an action the product asks for"
+    error_message = "the policies no longer grant an action the product asks for"
   }
 
   assert {
@@ -623,7 +640,7 @@ run "image_pull_adds_one_statement_and_does_not_need_the_inventory_group" {
 
   assert {
     condition = jsonencode([
-      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      for s in jsondecode(data.aws_iam_policy_document.optional[0].json).Statement :
       [s.Effect, sort(flatten([s.Action])), flatten([s.Resource])] if s.Sid == "ImagePull"
     ]) == jsonencode([["Allow", ["ecr:BatchGetImage", "ecr:GetAuthorizationToken", "ecr:GetDownloadUrlForLayer"], ["*"]]])
     error_message = "ImagePull must be one Allow of the three pull actions on *"

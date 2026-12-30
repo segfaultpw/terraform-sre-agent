@@ -39,6 +39,12 @@ variable "protect_tag_key" {
     tag in the product.
   EOT
   default     = "sre-agent:protect"
+
+  # AWS's own limit for a tag key, which also keeps the policy inside its 6,144 characters.
+  validation {
+    condition     = length(var.protect_tag_key) <= 128
+    error_message = "protect_tag_key is longer than the 128 characters AWS allows for a tag key."
+  }
 }
 
 variable "aws_partition" {

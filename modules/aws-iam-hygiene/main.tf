@@ -100,6 +100,13 @@ resource "aws_iam_role" "this" {
   permissions_boundary = var.permissions_boundary_arn
 
   tags = var.tags
+
+  lifecycle {
+    precondition {
+      condition     = length(jsonencode(jsondecode(data.aws_iam_policy_document.trust.json))) <= 2048
+      error_message = "The trust policy is longer than the 2,048 characters AWS allows: external_id or trusted_principal_arn is too long. Copy both from the SRE Agent settings page."
+    }
+  }
 }
 
 resource "aws_iam_policy" "this" {

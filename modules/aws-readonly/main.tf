@@ -360,6 +360,37 @@ locals {
   }
 
   enabled_statements = { for name, s in local.statements : name => s if s.enabled }
+
+  has_optional = local.trail_logs || var.enable_image_pull
+
+  # The size of the main policy as AWS counts it (JSON without whitespace), worked out from the
+  # inputs alone. The rendered document names the role's ARN, which is unknown before the role
+  # exists, so measuring it could not refuse a first plan. Never below the rendered size.
+  main_policy_size = length(jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      [
+        for name, s in local.enabled_statements : {
+          Sid      = title(name)
+          Effect   = "Allow"
+          Action   = s.actions
+          Resource = try(s.resources, ["*"])
+        }
+      ],
+      var.enable_verification ? [{
+        Sid      = "Verification"
+        Effect   = "Allow"
+        Action   = "iam:SimulatePrincipalPolicy"
+        Resource = "arn:aws-us-gov:iam::000000000000:role/${var.role_name}"
+      }] : [],
+      var.enable_cost_explorer ? [{
+        Sid      = "CostExplorerRead"
+        Effect   = "Allow"
+        Action   = "ce:GetCostAndUsage"
+        Resource = "*"
+      }] : [],
+    )
+  }))
 }
 
 # Fail during plan rather than handing over a role that grants nothing. An
@@ -418,6 +449,44 @@ data "aws_iam_policy_document" "readonly" {
       resources = try(group.value.resources, ["*"])
     }
   }
+
+  # Outside the group map because it is the one statement here that is NOT
+  # resource "*": it can simulate only the role it rides on, so the product's
+  # Verify button can check this role against what the app derived without a
+  # single write. Its own toggle for the same reason the groups have theirs;
+  # refuse it and only the verification stops working.
+  dynamic "statement" {
+    for_each = var.enable_verification ? [1] : []
+
+    content {
+      sid       = "Verification"
+      effect    = "Allow"
+      actions   = ["iam:SimulatePrincipalPolicy"]
+      resources = [aws_iam_role.this.arn]
+    }
+  }
+
+  # One action, on "*": ce:GetCostAndUsage supports no resource-level scoping. SRE Agent's cloud
+  # budget reads daily spend with it (split by service, credits excluded). Cost Explorer bills
+  # 0.01 USD per request. Off by default, so a plan that leaves it unset renders the policy it
+  # always did. The enable_cost group already holds ce:Get*, which covers this action, so the
+  # statement matters when enable_cost is false.
+  dynamic "statement" {
+    for_each = var.enable_cost_explorer ? [1] : []
+
+    content {
+      sid       = "CostExplorerRead"
+      effect    = "Allow"
+      actions   = ["ce:GetCostAndUsage"]
+      resources = ["*"]
+    }
+  }
+}
+
+# The two bulky opt-in grants that are not service groups live in their own policy: with them in the
+# main one, the longest accepted inputs rendered more than the 6,144 characters AWS allows.
+data "aws_iam_policy_document" "optional" {
+  count = local.has_optional ? 1 : 0
 
   # Pulling an image reads its contents, so it has its own switch, off by default, and does not
   # ride on enable_inventory. On "*" as SRE Agent's own policy asks for it: GetAuthorizationToken
@@ -480,38 +549,6 @@ data "aws_iam_policy_document" "readonly" {
       resources = var.cloudtrail_log_kms_key_arns
     }
   }
-
-  # Outside the group map because it is the one statement here that is NOT
-  # resource "*": it can simulate only the role it rides on, so the product's
-  # Verify button can check this role against what the app derived without a
-  # single write. Its own toggle for the same reason the groups have theirs;
-  # refuse it and only the verification stops working.
-  dynamic "statement" {
-    for_each = var.enable_verification ? [1] : []
-
-    content {
-      sid       = "Verification"
-      effect    = "Allow"
-      actions   = ["iam:SimulatePrincipalPolicy"]
-      resources = [aws_iam_role.this.arn]
-    }
-  }
-
-  # One action, on "*": ce:GetCostAndUsage supports no resource-level scoping. SRE Agent's cloud
-  # budget reads daily spend with it (split by service, credits excluded). Cost Explorer bills
-  # 0.01 USD per request. Off by default, so a plan that leaves it unset renders the policy it
-  # always did. The enable_cost group already holds ce:Get*, which covers this action, so the
-  # statement matters when enable_cost is false.
-  dynamic "statement" {
-    for_each = var.enable_cost_explorer ? [1] : []
-
-    content {
-      sid       = "CostExplorerRead"
-      effect    = "Allow"
-      actions   = ["ce:GetCostAndUsage"]
-      resources = ["*"]
-    }
-  }
 }
 
 data "aws_iam_policy_document" "trust" {
@@ -544,6 +581,13 @@ resource "aws_iam_role" "this" {
   permissions_boundary = var.permissions_boundary_arn
 
   tags = var.tags
+
+  lifecycle {
+    precondition {
+      condition     = length(jsonencode(jsondecode(data.aws_iam_policy_document.trust.json))) <= 2048
+      error_message = "The trust policy is longer than the 2,048 characters AWS allows: external_id or trusted_principal_arn is too long. Copy both from the SRE Agent settings page."
+    }
+  }
 }
 
 resource "aws_iam_policy" "this" {
@@ -562,12 +606,48 @@ resource "aws_iam_policy" "this" {
       )
       error_message = "cloudtrail_log_prefix, cloudtrail_organization_id and cloudtrail_log_kms_key_arns need cloudtrail_log_bucket_arn."
     }
+
+    precondition {
+      condition     = local.main_policy_size <= 6144
+      error_message = "The main policy would be ${local.main_policy_size} characters and AWS allows 6,144. prometheus_workspace_arns is the list that grows it: use IAM wildcards such as arn:aws:aps:us-east-1:111122223333:workspace/*, or leave it null for every workspace."
+    }
   }
+
+  # Order of an upgrade from 4.18.0 or older, which held the optional grants here: the new policy is
+  # created and attached first, and only then does this one drop them, so the role never loses one.
+  depends_on = [aws_iam_role_policy_attachment.optional]
 }
 
 resource "aws_iam_role_policy_attachment" "this" {
   role       = aws_iam_role.this.name
   policy_arn = aws_iam_policy.this.arn
+}
+
+# --- Image pull and CloudTrail log files ---------------------------------------
+# Created and attached only when one of them is on. With log_group_arns this makes at most three
+# policies from this module; a role takes 10 managed policies by default.
+resource "aws_iam_policy" "optional" {
+  count = local.has_optional ? 1 : 0
+
+  name        = coalesce(var.optional_policy_name, "${var.policy_name}-optional")
+  description = "Opt-in SRE Agent reads: ECR image pull and CloudTrail log files"
+  policy      = data.aws_iam_policy_document.optional[0].json
+
+  tags = var.tags
+
+  lifecycle {
+    precondition {
+      condition     = length(jsonencode(jsondecode(data.aws_iam_policy_document.optional[0].json))) <= 6144
+      error_message = "The optional policy is longer than the 6,144 characters AWS allows. cloudtrail_log_kms_key_arns is the list that grows it: check that every entry is a real key ARN, or list fewer keys."
+    }
+  }
+}
+
+resource "aws_iam_role_policy_attachment" "optional" {
+  count = local.has_optional ? 1 : 0
+
+  role       = aws_iam_role.this.name
+  policy_arn = aws_iam_policy.optional[0].arn
 }
 
 # --- CloudWatch Logs, scoped to log groups -----------------------------------

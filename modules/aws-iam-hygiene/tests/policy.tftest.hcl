@@ -11,6 +11,26 @@ provider "aws" {
   skip_metadata_api_check     = true
 }
 
+# File-level, so no later run refreshes the resources an earlier one applied against AWS.
+override_resource {
+  target = aws_iam_role.this
+  values = {
+    arn = "arn:aws-us-gov:iam::123456789012:role/r234567890123456789012345678901234567890123456789012345678901234"
+  }
+}
+
+override_resource {
+  target = aws_iam_policy.this
+  values = {
+    arn = "arn:aws:iam::123456789012:policy/sre-agent"
+  }
+}
+
+override_resource {
+  target = aws_iam_role_policy_attachment.this
+  values = {}
+}
+
 override_data {
   target = data.aws_caller_identity.current
   values = {
@@ -36,4 +56,42 @@ run "role_description_holds_no_external_id" {
     condition     = strcontains(data.aws_iam_policy_document.trust.json, var.external_id)
     error_message = "the trust policy lost its sts:ExternalId condition"
   }
+}
+
+# AWS refuses a managed policy above 6,144 characters without whitespace and a trust policy above
+# 2,048. The longest names and tag key the variables accept still fit.
+run "the_longest_inputs_fit_the_policy_limits" {
+  command = apply
+
+  variables {
+    aws_partition       = "aws-us-gov"
+    role_name           = "r234567890123456789012345678901234567890123456789012345678901234"
+    protect_tag_key     = "t2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678"
+    enable_verification = false
+  }
+
+  assert {
+    condition     = length(data.aws_iam_policy_document.hygiene.minified_json) <= 5000 && length(data.aws_iam_policy_document.trust.minified_json) <= 2048
+    error_message = "a policy is above its limit"
+  }
+}
+
+run "a_protect_tag_key_longer_than_aws_allows_is_refused" {
+  command = plan
+
+  variables {
+    protect_tag_key = join("", [for i in range(129) : "t"])
+  }
+
+  expect_failures = [var.protect_tag_key]
+}
+
+run "an_external_id_too_long_for_the_trust_policy_is_refused" {
+  command = plan
+
+  variables {
+    external_id = join("", [for i in range(1023) : "xx"])
+  }
+
+  expect_failures = [aws_iam_role.this]
 }

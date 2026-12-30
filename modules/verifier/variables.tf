@@ -89,6 +89,12 @@ variable "ecr_repository_arns" {
     condition     = alltrue([for arn in var.ecr_repository_arns : can(regex("^arn:aws[a-z-]*:ecr:[a-z0-9-]+:[0-9]{12}:repository/.+$", arn))])
     error_message = "Every ecr_repository_arns entry must be an ECR repository ARN (arn:aws:ecr:<region>:<account>:repository/<name>)."
   }
+
+  # AWS allows 10,240 characters of inline policy on a role; the rest of the execution role's takes under 640.
+  validation {
+    condition     = length(jsonencode(var.ecr_repository_arns)) <= 9600
+    error_message = "ecr_repository_arns is too long for the execution role's policy (AWS allows 10,240 characters of inline policy). Use a wildcard such as arn:aws:ecr:us-east-1:111122223333:repository/mirror/* instead of listing every repository."
+  }
 }
 
 variable "images" {
