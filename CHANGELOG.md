@@ -8,6 +8,24 @@ than a `terraform apply`.
 - **minor**: a permission added, because the product gained a feature needing it
 - **patch**: documentation, validation, formatting; no change to what is granted
 
+## [4.18.0]
+
+The `aws-readonly` module grants every read action SRE Agent's own read-only role asks for. It
+gains one default grant and one optional input, `enable_image_pull`, which is off by default.
+**A plan that sets nothing new shows one in-place change to the policy**: the one action below.
+
+### Added
+- `aws-readonly`: `application-autoscaling:DescribeScalableTargets` in the `Compute` statement
+  (`enable_compute`, default true). Config drift reads it to know which ECS desired counts an
+  autoscaler sets. **A permission added for every plan with `enable_compute` on**, which is why
+  this is a minor version. Read-only.
+- `aws-readonly`: `enable_image_pull` (default false) adds one statement, `ImagePull`, which allows
+  `ecr:GetAuthorizationToken`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer` on `*`. SRE
+  Agent uses them to pull an ECR image and list the packages inside it: the token authenticates to
+  the registry, and the other two fetch the image's manifest and its layers. **This lets the role
+  read image contents, and only when you turn it on.** Without it those images are listed as not
+  covered for content reading and are checked with ECR's own scan results only.
+
 ## [4.17.0]
 
 A new module, `aws-alarm-events`, and four optional inputs on `aws-readonly`, all of them off by

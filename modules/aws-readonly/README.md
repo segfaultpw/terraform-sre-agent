@@ -4,9 +4,10 @@ The role SRE Agent assumes to read your AWS account.
 
 Covers the service-wide read surface for workloads, observability and tagging.
 Nothing here can create, modify or delete anything in your account. Object
-contents stay unreadable, with one opt-in exception: the
+contents stay unreadable, with two opt-in exceptions: the
 [CloudTrail log files](#cloudtrail-log-files-from-your-bucket) of your own
-account, when you name the bucket.
+account, when you name the bucket, and the contents of your ECR images, when you
+turn on [image pull](#reading-what-is-inside-ecr-images).
 
 ## Usage
 
@@ -29,7 +30,7 @@ concluding there is nothing to report.
 
 | Variable | Default | Feature it powers |
 |---|---|---|
-| `enable_compute` | `true` | EC2, Auto Scaling, ECS, EKS, Lambda, Beanstalk and Batch as workloads: capacity planning and most FinOps waste detectors. Also the account's EBS encryption-by-default bit, which the compliance posture scan reads. Without it those pages read as empty. |
+| `enable_compute` | `true` | EC2, Auto Scaling (and the autoscaling targets of ECS services, which config drift reads), ECS, EKS, Lambda, Beanstalk and Batch as workloads: capacity planning and most FinOps waste detectors. Also the account's EBS encryption-by-default bit, which the compliance posture scan reads. Without it those pages read as empty. |
 | `enable_storage` | `true` | S3, EFS, FSx and Backup *configuration*: lifecycle, versioning, tags. Never object contents. |
 | `enable_databases` | `true` | RDS, DynamoDB, ElastiCache, Redshift and MemoryDB metadata and configuration. No data-plane access exists in these actions. |
 | `enable_streaming` | `true` | Kinesis, Firehose, MSK, SQS, SNS and EventBridge shape and tags. Never a record or a message. |
@@ -44,6 +45,7 @@ concluding there is nothing to report.
 | `enable_bedrock` | `false` | Only if you point SRE Agent's AI provider at Bedrock in *your* account. The one block that is not read-only: `InvokeModel` bills you directly. |
 | `enable_prometheus` | `false` | Amazon Managed Prometheus: `aps:QueryMetrics`, `aps:GetLabels`, `aps:GetSeries`, `aps:GetMetricMetadata` and `aps:ListRules`, so PromQL runs against your workspaces, and their alerting rules are read, with this role. Read-only; every workspace unless `prometheus_workspace_arns` limits it. Off because most accounts have no workspace. |
 | `enable_cost_explorer` | `false` | `ce:GetCostAndUsage` on `*`, which lets SRE Agent's cloud budget read daily spend with a split by service and without credits. See *Cloud budget and Cost Explorer* below. |
+| `enable_image_pull` | `false` | `ecr:GetAuthorizationToken`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer`, so SRE Agent can pull an image and list the packages inside it. **Reads image contents.** See *Reading what is inside ECR images* below. |
 
 ### Limiting CloudWatch Logs to chosen log groups
 
@@ -125,6 +127,23 @@ for a default plan this input changes what is granted by nothing. It matters whe
 `enable_cost = false`, for example to keep Budgets, Savings Plans and Compute Optimizer out
 of the role, and still want the cloud budget's spend read. Off by default: a plan that does not
 set it renders the policy it always did.
+
+### Reading what is inside ECR images
+
+`enable_image_pull = true` adds one statement, `ImagePull`, which allows
+`ecr:GetAuthorizationToken`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer` on `*`. With it
+SRE Agent pulls an image and lists the packages inside it, so vulnerabilities are matched against
+what the image really holds.
+
+**This is read access to your image contents**, so it is off by default. For each pull SRE Agent
+assumes the role again with a session policy that allows those three actions on that one
+repository, for 900 seconds. The pulled layers leave your account; a pull from another region or
+over the internet is billed to you as data transfer. An account connected with access keys is
+never pulled.
+
+Without it those images are listed as not covered for content reading, and are checked with ECR's
+own scan results only (`ecr:DescribeImageScanFindings`, part of `enable_inventory`). The
+statement does not depend on `enable_inventory`.
 
 ### EKS clusters and their workloads
 
@@ -264,7 +283,7 @@ CloudTrail and Terraform state history.
 | `cloudtrail_log_prefix` | `string` | `""` | no |
 | `cloudtrail_organization_id` | `string` | `null` | no |
 | `cloudtrail_log_kms_key_arns` | `list(string)` | `[]` (at most 10) | no |
-| `enable_*` | `bool` | see table above | no |
+| `enable_*` (`enable_image_pull` included) | `bool` | see table above | no |
 
 ## Outputs
 
@@ -274,4 +293,4 @@ CloudTrail and Terraform state history.
 | `role_name` | Name of the created role |
 | `policy_arn` | ARN of the attached policy |
 | `logs_policy_arn` | ARN of the second, log-scoped policy (null unless `log_group_arns` is set) |
-| `enabled_services` | What you granted, for confirmation (`cloudtrail_log_files` when a log bucket is set) |
+| `enabled_services` | What you granted, for confirmation (`cloudtrail_log_files` when a log bucket is set, `image_pull` when image pull is on) |
