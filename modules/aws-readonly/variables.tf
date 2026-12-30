@@ -50,6 +50,17 @@ variable "policy_name" {
   default     = "sre-agent-readonly"
 }
 
+variable "optional_policy_name" {
+  type        = string
+  description = <<-EOT
+    Name of the customer-managed policy that holds the image pull and CloudTrail
+    log file grants. Created only when `enable_image_pull` is true or
+    `cloudtrail_log_bucket_arn` is set. Null (the default) means
+    `<policy_name>-optional`.
+  EOT
+  default     = null
+}
+
 variable "logs_policy_name" {
   type        = string
   description = <<-EOT
@@ -167,7 +178,7 @@ variable "cloudtrail_log_kms_key_arns" {
     error_message = "Every cloudtrail_log_kms_key_arns entry must be a key ARN such as arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab: not an alias, no wildcard."
   }
 
-  # The statements share the main policy, which AWS limits to 6,144 characters.
+  # The statements share a managed policy, which AWS limits to 6,144 characters.
   validation {
     condition     = length(var.cloudtrail_log_kms_key_arns) <= 10
     error_message = "cloudtrail_log_kms_key_arns takes at most 10 keys."

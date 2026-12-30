@@ -9,8 +9,13 @@ output "role_name" {
 }
 
 output "policy_arn" {
-  description = "ARN of the customer-managed policy attached to the role."
+  description = "ARN of the main customer-managed policy attached to the role. See also optional_policy_arn and logs_policy_arn."
   value       = aws_iam_policy.this.arn
+}
+
+output "optional_policy_arn" {
+  description = "ARN of the policy that holds the image pull and CloudTrail log file grants. Null unless enable_image_pull is true or cloudtrail_log_bucket_arn is set."
+  value       = one(aws_iam_policy.optional[*].arn)
 }
 
 output "enabled_services" {

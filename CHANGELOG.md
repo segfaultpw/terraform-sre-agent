@@ -8,6 +8,34 @@ than a `terraform apply`.
 - **minor**: a permission added, because the product gained a feature needing it
 - **patch**: documentation, validation, formatting; no change to what is granted
 
+## [4.18.1]
+
+The policies fit AWS's size limits with every input the variables accept. **Nothing more and nothing
+less is granted.** In `aws-readonly`, the longest inputs with every optional grant on rendered a main
+policy above the 6,144 characters AWS allows, so the apply failed.
+
+**Upgrading `aws-readonly`:** if neither `enable_image_pull` nor `cloudtrail_log_bucket_arn` is set,
+the plan shows no change. Otherwise it shows **2 to add, 1 to change, 0 to destroy**: a second policy
+and its attachment are added, and the main policy is updated in place to drop the statements that
+moved. Terraform attaches the new policy before it updates the old one, so the role keeps every grant
+during the apply. Whoever applies it needs `iam:CreatePolicy` for the new policy name.
+
+### Fixed
+- `aws-readonly`: `ImagePull` and the `CloudTrailLog*` statements are in a second managed policy,
+  `<policy_name>-optional` (new input `optional_policy_name`, new output `optional_policy_arn`),
+  created only when one of them is on. **`policy_arn` no longer carries those statements**: if you
+  attach the module's policy to anything else, attach `optional_policy_arn` too. The module now
+  attaches at most three policies to the role (main, optional, logs) of the 10 AWS allows by default.
+- `aws-readonly`: a `prometheus_workspace_arns` or `cloudtrail_log_kms_key_arns` list too long for
+  its policy is refused at plan time with a sentence that says what to shorten.
+- `aws-ssm-remediation`: `allowed_documents` and `target_instance_tags` too long for the policy are
+  refused at plan time.
+- `verifier` and `fix-runner`: an `ecr_repository_arns` list (and, for `fix-runner`, a set of secret
+  ARNs) too long for the execution role's inline policy is refused at plan time.
+- `aws-cleanup` and `aws-iam-hygiene`: `protect_tag_key` is held to the 128 characters AWS allows.
+- `aws-readonly`, `aws-cleanup`, `aws-iam-hygiene`, `aws-ssm-remediation`: an `external_id` or
+  `trusted_principal_arn` too long for the trust policy is refused at plan time.
+
 ## [4.18.0]
 
 The `aws-readonly` module grants every read action SRE Agent's own read-only role asks for. It

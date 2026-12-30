@@ -22,6 +22,13 @@ locals {
     for name in var.allowed_documents :
     "arn:${var.aws_partition}:ssm:${var.aws_region}::document/${name}"
   ]
+
+  # The policy's size as AWS counts it (JSON without whitespace), from the two lists that grow it
+  # plus 800 for everything else at its longest. Worked out here because the rendered document
+  # names the role's ARN, which is unknown before the role exists.
+  policy_size = 800 + length(jsonencode(local.document_arns)) + length(jsonencode({
+    for key, values in var.target_instance_tags : "ssm:resourceTag/${key}" => values
+  }))
 }
 
 data "aws_caller_identity" "current" {}
@@ -42,6 +49,11 @@ resource "terraform_data" "requires_scoping" {
         or, if that is genuinely what you want, set
         i_understand_this_covers_every_instance = true.
       EOT
+    }
+
+    precondition {
+      condition     = local.policy_size <= 6144
+      error_message = "The policy would be about ${local.policy_size} characters and AWS allows 6,144. Shorten allowed_documents or target_instance_tags: list fewer documents, or fewer tag keys and values."
     }
   }
 }
@@ -140,6 +152,13 @@ resource "aws_iam_role" "this" {
   permissions_boundary = var.permissions_boundary_arn
 
   tags = var.tags
+
+  lifecycle {
+    precondition {
+      condition     = length(jsonencode(jsondecode(data.aws_iam_policy_document.trust.json))) <= 2048
+      error_message = "The trust policy is longer than the 2,048 characters AWS allows: external_id or trusted_principal_arn is too long. Copy both from the SRE Agent settings page."
+    }
+  }
 }
 
 resource "aws_iam_policy" "this" {

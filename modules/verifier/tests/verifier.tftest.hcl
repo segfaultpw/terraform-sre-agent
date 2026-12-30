@@ -745,3 +745,27 @@ run "a_log_key_that_is_not_a_key_arn_is_refused" {
 
   expect_failures = [var.log_kms_key_arn]
 }
+
+# AWS allows 10,240 characters of inline policy on a role.
+run "a_long_list_of_repositories_that_fits_is_accepted" {
+  command = apply
+
+  variables {
+    ecr_repository_arns = [for i in range(130) : "arn:aws:ecr:us-east-1:123456789012:repository/mirror/sre-agent-${i + 100}"]
+  }
+
+  assert {
+    condition     = length(jsonencode(jsondecode(aws_iam_role_policy.execution.policy))) <= 10240
+    error_message = "an accepted list rendered a policy above the limit"
+  }
+}
+
+run "too_many_repositories_are_refused_at_plan_time" {
+  command = plan
+
+  variables {
+    ecr_repository_arns = [for i in range(160) : "arn:aws:ecr:us-east-1:123456789012:repository/mirror/sre-agent-${i + 100}"]
+  }
+
+  expect_failures = [var.ecr_repository_arns]
+}

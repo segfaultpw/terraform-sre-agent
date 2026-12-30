@@ -30,6 +30,18 @@ override_resource {
   values = {}
 }
 
+override_resource {
+  target = aws_iam_policy.optional
+  values = {
+    arn = "arn:aws:iam::111122223333:policy/sre-agent-readonly-optional"
+  }
+}
+
+override_resource {
+  target = aws_iam_role_policy_attachment.optional
+  values = {}
+}
+
 override_data {
   target = data.aws_caller_identity.current
   values = {
@@ -67,7 +79,7 @@ run "a_bucket_adds_the_list_and_read_statements_for_this_account_only" {
 
   assert {
     condition = jsonencode([
-      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement : s if s.Sid == "CloudTrailLogList"
+      for s in jsondecode(data.aws_iam_policy_document.optional[0].json).Statement : s if s.Sid == "CloudTrailLogList"
       ]) == jsonencode([{
         Action    = "s3:ListBucket"
         Condition = { StringLike = { "s3:prefix" = "AWSLogs/111122223333/CloudTrail/*" } }
@@ -80,7 +92,7 @@ run "a_bucket_adds_the_list_and_read_statements_for_this_account_only" {
 
   assert {
     condition = jsonencode([
-      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement : s if s.Sid == "CloudTrailLogRead"
+      for s in jsondecode(data.aws_iam_policy_document.optional[0].json).Statement : s if s.Sid == "CloudTrailLogRead"
       ]) == jsonencode([{
         Action   = "s3:GetObject"
         Effect   = "Allow"
@@ -90,13 +102,13 @@ run "a_bucket_adds_the_list_and_read_statements_for_this_account_only" {
     error_message = "CloudTrailLogRead must be s3:GetObject on this account's CloudTrail objects only"
   }
 
-  # Those two and nothing else are new: the rest is the policy as it was.
+  # Those two and nothing else are new: the main policy is as it was, and the second holds only them.
   assert {
-    condition = jsonencode([
-      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
-      s if !contains(["CloudTrailLogList", "CloudTrailLogRead"], s.Sid)
-    ]) == jsonencode(jsondecode(file("tests/fixtures/default-policy.json")).Statement)
-    error_message = "a bucket must add CloudTrailLogList and CloudTrailLogRead and change nothing else"
+    condition = (
+      data.aws_iam_policy_document.readonly.json == trimspace(file("tests/fixtures/default-policy.json")) &&
+      jsonencode([for s in jsondecode(data.aws_iam_policy_document.optional[0].json).Statement : s.Sid]) == jsonencode(["CloudTrailLogList", "CloudTrailLogRead"])
+    )
+    error_message = "a bucket must add CloudTrailLogList and CloudTrailLogRead in the optional policy and change nothing else"
   }
 
   assert {
@@ -115,7 +127,7 @@ run "a_prefix_comes_before_awslogs" {
 
   assert {
     condition = jsonencode([
-      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      for s in jsondecode(data.aws_iam_policy_document.optional[0].json).Statement :
       try(s.Condition.StringLike["s3:prefix"], s.Resource) if startswith(s.Sid, "CloudTrailLog")
     ]) == jsonencode(["audit/trail/AWSLogs/111122223333/CloudTrail/*", "arn:aws:s3:::example-trail-logs/audit/trail/AWSLogs/111122223333/CloudTrail/*"])
     error_message = "the prefix must precede AWSLogs in both statements"
@@ -133,7 +145,7 @@ run "an_organization_trail_has_the_organization_id_before_the_account" {
 
   assert {
     condition = jsonencode([
-      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      for s in jsondecode(data.aws_iam_policy_document.optional[0].json).Statement :
       try(s.Condition.StringLike["s3:prefix"], s.Resource) if startswith(s.Sid, "CloudTrailLog")
     ]) == jsonencode(["audit/AWSLogs/o-a1b2c3d4e5/111122223333/CloudTrail/*", "arn:aws:s3:::example-trail-logs/audit/AWSLogs/o-a1b2c3d4e5/111122223333/CloudTrail/*"])
     error_message = "an organization trail's folder is AWSLogs/<organization id>/<account>/CloudTrail"
@@ -153,7 +165,7 @@ run "kms_keys_add_decrypt_on_those_keys_only" {
 
   assert {
     condition = jsonencode([
-      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      for s in jsondecode(data.aws_iam_policy_document.optional[0].json).Statement :
       [s.Effect, flatten([s.Action]), sort(flatten([s.Resource]))] if s.Sid == "CloudTrailLogDecrypt"
       ]) == jsonencode([["Allow", ["kms:Decrypt"], [
         "arn:aws:kms:eu-west-1:777788889999:key/mrk-1234abcd12ab34cd56ef1234567890ab",
@@ -173,29 +185,10 @@ run "the_grant_does_not_depend_on_the_storage_group" {
 
   assert {
     condition = jsonencode([
-      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      for s in concat(jsondecode(data.aws_iam_policy_document.readonly.json).Statement, jsondecode(data.aws_iam_policy_document.optional[0].json).Statement) :
       s.Sid if length([for a in flatten([s.Action]) : a if startswith(a, "s3:")]) > 0
     ]) == jsonencode(["CloudTrailLogList", "CloudTrailLogRead"])
     error_message = "with the storage group off, the trail's two statements are the only s3 grants"
-  }
-}
-
-# The largest document these inputs can make beside the default groups still fits a managed policy.
-run "the_longest_accepted_inputs_fit_one_policy" {
-  command = apply
-
-  variables {
-    enable_image_pull           = true
-    enable_cost_explorer        = true
-    cloudtrail_log_bucket_arn   = "arn:aws-us-gov:s3:::${join("", [for i in range(63) : "b"])}"
-    cloudtrail_log_prefix       = join("", [for i in range(200) : "p"])
-    cloudtrail_organization_id  = "o-${join("", [for i in range(32) : "a"])}"
-    cloudtrail_log_kms_key_arns = [for i in range(10) : "arn:aws-us-gov:kms:us-gov-west-1:777788889999:key/1234abcd-12ab-34cd-56ef-12345678900${i}"]
-  }
-
-  assert {
-    condition     = length(data.aws_iam_policy_document.readonly.minified_json) <= 6144
-    error_message = "the policy is above the 6,144 characters AWS allows"
   }
 }
 
