@@ -44,6 +44,10 @@ module "sre_agent_readonly" {
   # when enable_cost is false; without it the budget reads the free CloudWatch billing metric.
   # enable_cost_explorer = true
 
+  # Optional. Let SRE Agent pull your ECR images to list the packages inside them. It reads
+  # image contents, so it is off by default; without it images are not covered for content reading.
+  # enable_image_pull = true
+
   tags = {
     ManagedBy = "terraform"
     Purpose   = "sre-agent"

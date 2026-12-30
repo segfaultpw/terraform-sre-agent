@@ -19,9 +19,11 @@
  * `secretsmanager:DescribeSecret` but not `GetSecretValue`;
  * `ssm:DescribeParameters` but not `GetParameter`.
  *
- * The one exception is opt-in and off by default: with `cloudtrail_log_bucket_arn`
- * set, the role can read the objects under this account's CloudTrail folder in
- * that bucket (`s3:GetObject`), and nothing else in it.
+ * There are two exceptions, both opt-in and off by default. With
+ * `cloudtrail_log_bucket_arn` set, the role can read the objects under this
+ * account's CloudTrail folder in that bucket (`s3:GetObject`), and nothing else in
+ * it. With `enable_image_pull` set, it can pull the images in your ECR
+ * repositories, layers included, so SRE Agent can read what is inside them.
  *
  * That is deliberately a different line from AWS's own `ReadOnlyAccess` managed
  * policy, which *does* include `s3:Get*` and `dynamodb:GetItem` and would let
@@ -88,6 +90,9 @@ locals {
         # read by the compliance posture scan for encryption evidence.
         "ec2:GetEbsEncryptionByDefault",
         "autoscaling:Describe*",
+        # The autoscaling targets of ECS services, a separate IAM namespace: config drift
+        # reads them to know which desired counts an autoscaler owns.
+        "application-autoscaling:DescribeScalableTargets",
         "ecs:List*",
         "ecs:Describe*",
         "eks:List*",
@@ -411,6 +416,25 @@ data "aws_iam_policy_document" "readonly" {
       effect    = "Allow"
       actions   = group.value.actions
       resources = try(group.value.resources, ["*"])
+    }
+  }
+
+  # Pulling an image reads its contents, so it has its own switch, off by default, and does not
+  # ride on enable_inventory. On "*" as SRE Agent's own policy asks for it: GetAuthorizationToken
+  # takes no resource, and for each pull the product assumes this role again with a session policy
+  # that narrows the other two to the one repository.
+  dynamic "statement" {
+    for_each = var.enable_image_pull ? [1] : []
+
+    content {
+      sid    = "ImagePull"
+      effect = "Allow"
+      actions = [
+        "ecr:GetAuthorizationToken",
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer",
+      ]
+      resources = ["*"]
     }
   }
 

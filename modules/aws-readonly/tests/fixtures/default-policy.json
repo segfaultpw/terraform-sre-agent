@@ -17,7 +17,8 @@
         "ec2:Describe*",
         "batch:List*",
         "batch:Describe*",
-        "autoscaling:Describe*"
+        "autoscaling:Describe*",
+        "application-autoscaling:DescribeScalableTargets"
       ],
       "Resource": "*"
     },

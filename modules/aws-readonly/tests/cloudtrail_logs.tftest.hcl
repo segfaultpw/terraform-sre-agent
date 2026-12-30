@@ -42,7 +42,8 @@ variables {
   trusted_principal_arn = "arn:aws:iam::444455556666:role/sre-agent-platform"
 }
 
-# The fixture is the document the release before these inputs rendered for the same variables.
+# The fixture is the document a plan with no optional input renders; it changes only when a default
+# grant does.
 run "nothing_set_renders_the_policy_byte_for_byte" {
   command = apply
 
@@ -184,6 +185,8 @@ run "the_longest_accepted_inputs_fit_one_policy" {
   command = apply
 
   variables {
+    enable_image_pull           = true
+    enable_cost_explorer        = true
     cloudtrail_log_bucket_arn   = "arn:aws-us-gov:s3:::${join("", [for i in range(63) : "b"])}"
     cloudtrail_log_prefix       = join("", [for i in range(200) : "p"])
     cloudtrail_organization_id  = "o-${join("", [for i in range(32) : "a"])}"

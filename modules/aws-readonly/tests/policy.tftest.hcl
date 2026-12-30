@@ -475,3 +475,163 @@ run "the_default_policy_holds_the_expected_statements" {
   }
 }
 
+# --- What SRE Agent's own read-only role asks for ----------------------------------------------
+# The actions of the product's role template, listed literally; a wildcard of the module covers
+# the actions it matches. iam:SimulatePrincipalPolicy is left out here: enable_verification grants
+# it on the role's own ARN only, which the runs below turn on to check.
+run "the_defaults_grant_every_action_the_product_asks_for" {
+  command = apply
+
+  variables {
+    enable_verification = true
+  }
+
+  assert {
+    condition = alltrue([
+      for need in [
+        "acm:ListCertificates",
+        "application-autoscaling:DescribeScalableTargets",
+        "autoscaling:DescribeAutoScalingGroups",
+        "ce:GetCostAndUsage",
+        "cloudtrail:DescribeTrails",
+        "cloudtrail:GetTrailStatus",
+        "cloudtrail:LookupEvents",
+        "cloudwatch:DescribeAlarmHistory",
+        "cloudwatch:DescribeAlarms",
+        "cloudwatch:GetMetricData",
+        "cloudwatch:GetMetricStatistics",
+        "cloudwatch:ListMetrics",
+        "ec2:DescribeAddresses",
+        "ec2:DescribeImages",
+        "ec2:DescribeInstances",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSnapshots",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeVolumes",
+        "ec2:DescribeVpcs",
+        "ec2:GetEbsEncryptionByDefault",
+        "ecr:DescribeImageScanFindings",
+        "ecs:DescribeClusters",
+        "ecs:DescribeServices",
+        "ecs:DescribeTaskDefinition",
+        "ecs:DescribeTasks",
+        "ecs:ListClusters",
+        "ecs:ListServices",
+        "ecs:ListTasks",
+        "eks:DescribeCluster",
+        "eks:ListClusters",
+        "elasticloadbalancing:DescribeLoadBalancers",
+        "elasticloadbalancing:DescribeTargetGroups",
+        "iam:GenerateCredentialReport",
+        "iam:GenerateServiceLastAccessedDetails",
+        "iam:GetAccessKeyLastUsed",
+        "iam:GetAccountAuthorizationDetails",
+        "iam:GetAccountPasswordPolicy",
+        "iam:GetAccountSummary",
+        "iam:GetCredentialReport",
+        "iam:GetLoginProfile",
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion",
+        "iam:GetRole",
+        "iam:GetServiceLastAccessedDetails",
+        "iam:GetUser",
+        "iam:ListAccessKeys",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListAttachedUserPolicies",
+        "iam:ListMFADevices",
+        "iam:ListRoles",
+        "iam:ListUsers",
+        "identitystore:ListGroupMemberships",
+        "identitystore:ListGroups",
+        "identitystore:ListUsers",
+        "lambda:GetFunction",
+        "lambda:ListFunctionUrlConfigs",
+        "lambda:ListFunctions",
+        "logs:DescribeLogGroups",
+        "logs:FilterLogEvents",
+        "logs:GetLogEvents",
+        "logs:GetLogGroupFields",
+        "logs:GetQueryResults",
+        "logs:StartQuery",
+        "logs:StopQuery",
+        "pricing:GetProducts",
+        "rds:DescribeDBInstances",
+        "sso:ListAccountAssignments",
+        "sso:ListInstances",
+        "sso:ListPermissionSets",
+        "xray:BatchGetTraces",
+        "xray:GetServiceGraph",
+        "xray:GetTraceSummaries",
+      ] :
+      anytrue([
+        for have in flatten([for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement : s.Action]) :
+        can(regex("^${replace(have, "*", ".*")}$", need))
+      ])
+    ])
+    error_message = "the default policy no longer grants an action the product asks for"
+  }
+
+  assert {
+    condition = jsonencode([
+      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      flatten([s.Resource]) if contains(flatten([s.Action]), "iam:SimulatePrincipalPolicy")
+    ]) == jsonencode([["arn:aws:iam::123456789012:role/sre-agent-readonly"]])
+    error_message = "iam:SimulatePrincipalPolicy must stay limited to this role's own ARN"
+  }
+}
+
+run "scalable_targets_are_read_with_the_compute_group" {
+  command = apply
+
+  assert {
+    condition = length([
+      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      s if s.Sid == "Compute" && contains(flatten([s.Action]), "application-autoscaling:DescribeScalableTargets")
+    ]) == 1
+    error_message = "the Compute statement must grant application-autoscaling:DescribeScalableTargets"
+  }
+}
+
+# --- enable_image_pull -------------------------------------------------------------------------
+run "image_pull_is_off_by_default" {
+  command = apply
+
+  assert {
+    condition = length([
+      for a in flatten([for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement : s.Action]) :
+      a if anytrue([
+        for need in ["ecr:GetAuthorizationToken", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"] :
+        can(regex("^${replace(a, "*", ".*")}$", need))
+      ])
+    ]) == 0
+    error_message = "without enable_image_pull no pull action may be granted, by name or by wildcard"
+  }
+
+  assert {
+    condition     = !contains(output.enabled_services, "image_pull")
+    error_message = "enabled_services must not report image pull while it is off"
+  }
+}
+
+run "image_pull_adds_one_statement_and_does_not_need_the_inventory_group" {
+  command = apply
+
+  variables {
+    enable_image_pull = true
+    enable_inventory  = false
+  }
+
+  assert {
+    condition = jsonencode([
+      for s in jsondecode(data.aws_iam_policy_document.readonly.json).Statement :
+      [s.Effect, sort(flatten([s.Action])), flatten([s.Resource])] if s.Sid == "ImagePull"
+    ]) == jsonencode([["Allow", ["ecr:BatchGetImage", "ecr:GetAuthorizationToken", "ecr:GetDownloadUrlForLayer"], ["*"]]])
+    error_message = "ImagePull must be one Allow of the three pull actions on *"
+  }
+
+  assert {
+    condition     = contains(output.enabled_services, "image_pull")
+    error_message = "enabled_services must say that images can be pulled"
+  }
+}
+

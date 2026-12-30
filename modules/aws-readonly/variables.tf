@@ -488,3 +488,20 @@ variable "enable_cost_explorer" {
   EOT
   default     = false
 }
+
+variable "enable_image_pull" {
+  type        = bool
+  description = <<-EOT
+    Grants `ecr:GetAuthorizationToken`, `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer` on
+    `*`, which lets SRE Agent pull your ECR images, layers included, to list the packages inside
+    them. **This reads image contents**, which is why it is off by default.
+
+    SRE Agent assumes the role again for each pull, with a session policy that narrows it to that
+    one repository for 900 seconds. The pulled layers leave your account, and a pull from another
+    region or over the internet is billed to you as data transfer.
+
+    Without it those images are listed as not covered for content reading, and are checked with
+    ECR's own scan results only (`ecr:DescribeImageScanFindings`, which `enable_inventory` grants).
+  EOT
+  default     = false
+}
